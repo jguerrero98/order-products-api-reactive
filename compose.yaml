@@ -1,0 +1,75 @@
+name: order-api-reactive
+
+x-api-common: &api-common
+  build:
+    context: .
+  image: order-api-reactive:local
+  environment:
+    SPRING_PROFILES_ACTIVE: docker
+    SPRING_R2DBC_URL: r2dbc:postgresql://postgres:5432/storedb
+    SPRING_R2DBC_USERNAME: storeuser
+    SPRING_R2DBC_PASSWORD: storepass
+    SERVER_PORT: 8080
+    JAVA_OPTS: -XX:MaxRAMPercentage=75.0
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+  networks:
+    - store-net
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health >/dev/null || exit 1"]
+    interval: 10s
+    timeout: 3s
+    retries: 12
+    start_period: 30s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: storedb
+      POSTGRES_USER: storeuser
+      POSTGRES_PASSWORD: storepass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - store-net
+
+  api-1:
+    <<: *api-common
+
+  api-2:
+    <<: *api-common
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - store-net
+
+volumes:
+  postgres-data:
+
+networks:
+  store-net:
+    driver: bridge
