@@ -32,7 +32,13 @@ public class ProductService {
 
     public Mono<ProductResponse> create(ProductCreateRequest request) {
         Product product = new Product(null, request.name().trim(), request.price(), request.stock(), null);
-        return productRepository.save(product).map(this::toResponse);
+        return productRepository.existsByName(request.name())
+            .flatMap(prd -> {
+              if (prd) {
+                return Mono.error(new BusinessConflictException("Ya existe un producto con ese nombre"));
+              }+
+              return productRepository.save(product).map(this::toResponse);
+            });
     }
 
     public Mono<ProductResponse> update(Long id, ProductUpdateRequest request) {
